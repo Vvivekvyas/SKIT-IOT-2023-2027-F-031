@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.v1 import auth, datasets, predict, model
+from app.api.v1 import auth, datasets, predict, model, autoencoder, live
 from app.core.config import settings
 from app.core.deps import CurrentUser, get_current_user
 from app.core.errors import register_error_handlers
@@ -49,6 +49,8 @@ app.include_router(auth.router, prefix=settings.API_V1_PREFIX)
 app.include_router(datasets.router, prefix=settings.API_V1_PREFIX)
 app.include_router(predict.router, prefix=settings.API_V1_PREFIX)
 app.include_router(model.router, prefix=settings.API_V1_PREFIX)
+app.include_router(autoencoder.router, prefix=settings.API_V1_PREFIX)
+app.include_router(live.router, prefix=settings.API_V1_PREFIX)
 
 
 @app.get("/health")

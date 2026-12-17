@@ -5,6 +5,7 @@ from abc import ABC, abstractmethod
 from typing import List
 
 from app.ml import model_registry
+from app.ml.response_validator import validate_classifier_output
 
 logger = logging.getLogger("ids.model")
 
@@ -66,7 +67,9 @@ class ModelManager:
     def predict(self, rows: List[List[float]]):
         service = self.current()
         self._validate(rows, service.info["num_features"])
-        return service.version, service.predict(rows)
+        results = service.predict(rows)
+        validate_classifier_output(results, service.info["labels"], len(rows))
+        return service.version, results
 
     @staticmethod
     def _validate(rows, num_features):

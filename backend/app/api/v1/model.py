@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from app.core.limiter import limiter
 from app.core.deps import get_current_user
 from app.ml import model_registry
+from app.ml.model_check import run_self_check, validate_version_metadata
 from app.ml.model_service import model_manager
 from app.schemas.model_schemas import (
     PredictRequest,
@@ -43,6 +44,12 @@ def model_info(request: Request, user=Depends(role_required("viewer", "analyst",
     return {"active_version": service.version, **service.info}
 
 
+@router.get("/health")
+@limiter.limit("10/minute")
+def model_health(request: Request, user=Depends(role_required("analyst", "admin"))):
+    return run_self_check(model_registry.get_active_version())
+
+
 @router.post("/predict", response_model=PredictResponse)
 @limiter.limit("30/minute")
 def predict(
@@ -71,6 +78,11 @@ def register_version(
     body: VersionRegisterRequest,
     user=Depends(role_required("admin")),
 ):
+    error = validate_version_metadata(
+        {"labels": body.labels, "num_features": body.num_features}
+    )
+    if error:
+        raise HTTPException(status_code=400, detail=error)
     try:
         model_registry.register_version(
             body.version, body.description, body.num_features, body.labels
@@ -87,10 +99,23 @@ def activate_version(
     request: Request, version: str, user=Depends(role_required("admin"))
 ):
     try:
-        model_registry.set_active_version(version)
+        model_registry.get_version_info(version)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except KeyError as e:
         raise HTTPException(status_code=404, detail=str(e))
+
+    report = run_self_check(version)
+    if not report["passed"]:
+        logger.warning("activate blocked version=%s by=%s", version, _name(user))
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": "Version failed the self-check, so it was not activated",
+                "checks": report["checks"],
+            },
+        )
+
+    model_registry.set_active_version(version)
     logger.info("activate version=%s by=%s", version, _name(user))
     return {"message": f"Version {version} is now active"}
